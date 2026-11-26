@@ -1,0 +1,4 @@
+/ledger
+/ledger.exe
+*.db
+.DS_Store
