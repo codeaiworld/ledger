@@ -5,12 +5,13 @@
 | 篇目 | tag | 新增能力 |
 | --- | --- | --- |
 | 01 从安装到第一个能跑的程序 | v0.1 | 打印欢迎语 |
+| 02 变量、类型与第一笔账 | v0.2 | 用变量记录一笔账并格式化输出 |
 
 模块路径与仓库地址一致：`github.com/codeaiworld/ledger`。
 
 ## 运行
 
-    git checkout v0.1
+    git checkout v0.2
     go run .
 
 ## 目录
