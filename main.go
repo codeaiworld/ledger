@@ -1,57 +1,119 @@
 package main
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+)
 
-// fenPerYuan 把「元」换算成「分」，金额统一用分存储。
 const fenPerYuan = 100
 
-func main() {
-	fmt.Println("小账本 v0.3")
+// maxYuan 单笔金额上限（元），同时保证换算成分不会溢出 int64。
+const maxYuan = 10_000_000
 
-	var category string
+// parseAmount 把 "35.50" 这样的元金额解析成整数分。
+func parseAmount(s string) (int64, error) {
+	s = strings.TrimSpace(s)
+	yuanPart, centPart, hasDot := strings.Cut(s, ".")
+	if !hasDot {
+		centPart = "00"
+	}
+	if len(centPart) == 1 {
+		centPart += "0"
+	}
+	yuan, err := strconv.ParseInt(yuanPart, 10, 64)
+	if err != nil || yuan < 0 || len(centPart) != 2 {
+		return 0, errors.New("金额格式不正确")
+	}
+	cent, err := strconv.ParseInt(centPart, 10, 64)
+	if err != nil {
+		return 0, errors.New("金额格式不正确")
+	}
+	if yuan == 0 && cent == 0 {
+		return 0, errors.New("金额必须大于 0")
+	}
+	if yuan > maxYuan {
+		return 0, errors.New("金额超出范围")
+	}
+	return yuan*fenPerYuan + cent, nil
+}
+
+// formatEntry 把一笔账拼成三行文本。
+func formatEntry(amountFen int64, category, note string) string {
+	return fmt.Sprintf(
+		"分类：%s\n金额：%d 分（%.2f 元）\n备注：%s\n",
+		category, amountFen,
+		float64(amountFen)/fenPerYuan, note)
+}
+
+// makeReader 返回一个带提示的读取函数，prompt 被闭包记住。
+func makeReader(prompt string) func() (string, error) {
+	return func() (string, error) {
+		fmt.Print(prompt)
+		var s string
+		_, err := fmt.Scanln(&s)
+		return s, err
+	}
+}
+
+func main() {
+	defer fmt.Println("已退出，数据只存在内存里。")
+	fmt.Println("小账本 v0.4")
+
+	var category, note string
 	var amountFen int64
-	var note string
 	var hasRecord bool
+
+	readChoice := makeReader(
+		"[1] 记一笔  [2] 查看  [3] 退出  请选择：")
+	readCategory := makeReader("分类：")
+	readAmount := makeReader("金额（元）：")
+	readNote := makeReader("备注：")
 
 loop:
 	for {
-		fmt.Print("[1] 记一笔  [2] 查看  [3] 退出  请选择：")
-
-		var choice string
-		if _, err := fmt.Scanln(&choice); err != nil {
+		choice, err := readChoice()
+		if err != nil {
 			fmt.Println("只能输入 1、2 或 3，请重试。")
 			continue
 		}
-
 		switch choice {
 		case "1":
-			fmt.Print("分类：")
-			fmt.Scanln(&category)
-			fmt.Print("金额（分）：")
-			if _, err := fmt.Scanln(&amountFen); err != nil {
-				fmt.Println("金额要填整数分，本次未记录。")
+			nextCategory, err := readCategory()
+			if err != nil {
+				fmt.Println("分类读取失败，本次未记录。")
 				continue
 			}
-			fmt.Print("备注：")
-			fmt.Scanln(&note)
+			raw, err := readAmount()
+			if err != nil {
+				fmt.Println("金额读取失败，本次未记录。")
+				continue
+			}
+			nextFen, err := parseAmount(raw)
+			if err != nil {
+				fmt.Println(err)
+				continue
+			}
+			nextNote, err := readNote()
+			if err != nil {
+				fmt.Println("备注读取失败，本次未记录。")
+				continue
+			}
+			category, amountFen, note =
+				nextCategory, nextFen, nextNote
 			hasRecord = true
 			fmt.Println("已记下这一笔。")
 		case "2":
-			switch {
-			case !hasRecord:
+			if !hasRecord {
 				fmt.Println("还没有记账，先选 1 记一笔。")
-			default:
-				fmt.Printf("分类：%s\n", category)
-				fmt.Printf("金额：%d 分（%.2f 元）\n",
-					amountFen, float64(amountFen)/fenPerYuan)
-				fmt.Printf("备注：%s\n", note)
+				continue
 			}
+			fmt.Print(formatEntry(amountFen, category, note))
 		case "3":
 			break loop
 		default:
 			fmt.Println("只能输入 1、2 或 3，请重试。")
 		}
 	}
-
-	fmt.Println("已退出，数据只存在内存里。")
 }
