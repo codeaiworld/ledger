@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const fenPerYuan = 100
@@ -40,37 +41,94 @@ func parseAmount(s string) (int64, error) {
 	return yuan*fenPerYuan + cent, nil
 }
 
-// formatEntry 把第 no 笔账拼成四行文本。
-func formatEntry(no int, amountFen int64,
-	category, note string) string {
-	return fmt.Sprintf(
-		"第 %d 笔\n分类：%s\n金额：%d 分（%.2f 元）\n备注：%s\n",
-		no, category, amountFen,
-		float64(amountFen)/fenPerYuan, note)
+// Record 是一笔账。
+type Record struct {
+	ID        int64
+	AmountFen int64
+	Category  string
+	Note      string
+	Created   time.Time
 }
 
-// formatSummary 先算总数，再按分类名排序输出。
-func formatSummary(amounts []int64,
-	byCategory map[string]int64) string {
-	if len(amounts) == 0 {
+// String 让 fmt 直接打印出一笔账。
+func (r Record) String() string {
+	return fmt.Sprintf(
+		"第 %d 笔\n分类：%s\n金额：%d 分（%.2f 元）\n备注：%s\n时间：%s\n",
+		r.ID, r.Category, r.AmountFen,
+		float64(r.AmountFen)/fenPerYuan, r.Note,
+		r.Created.Format("2006-01-02 15:04:05"))
+}
+
+// Ledger 管理所有记录和下一个可用 ID。
+type Ledger struct {
+	records []Record
+	nextID  int64
+}
+
+// NewLedger 创建一个空账本，第一笔的 ID 是 1。
+func NewLedger() *Ledger {
+	return &Ledger{nextID: 1}
+}
+
+// Add 记一笔账，返回分配到的 ID。
+func (l *Ledger) Add(amountFen int64, category, note string) int64 {
+	id := l.nextID
+	l.nextID++
+	l.records = append(l.records, Record{
+		ID:        id,
+		AmountFen: amountFen,
+		Category:  category,
+		Note:      note,
+		Created:   time.Now(),
+	})
+	return id
+}
+
+// Get 按 ID 查找一笔账。
+func (l *Ledger) Get(id int64) (Record, bool) {
+	for _, r := range l.records {
+		if r.ID == id {
+			return r, true
+		}
+	}
+	return Record{}, false
+}
+
+// List 返回账本里的所有记录。
+func (l *Ledger) List() []Record {
+	return l.records
+}
+
+// TotalByCategory 按分类累加金额。
+func (l *Ledger) TotalByCategory() map[string]int64 {
+	totals := make(map[string]int64)
+	for _, r := range l.records {
+		totals[r.Category] += r.AmountFen
+	}
+	return totals
+}
+
+// Summary 返回合计与分类汇总的文本。
+func (l *Ledger) Summary() string {
+	if len(l.records) == 0 {
 		return "还没有记账，先选 1 记一笔。\n"
 	}
-	names := make([]string, 0, len(byCategory))
-	for name := range byCategory {
+	totals := l.TotalByCategory()
+	names := make([]string, 0, len(totals))
+	for name := range totals {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 
 	var total int64
-	for _, amount := range amounts {
-		total += amount
+	for _, r := range l.records {
+		total += r.AmountFen
 	}
-	result := fmt.Sprintf(
-		"共 %d 笔，合计 %.2f 元\n",
-		len(amounts), float64(total)/fenPerYuan)
+	result := fmt.Sprintf("共 %d 笔，合计 %.2f 元\n",
+		len(l.records), float64(total)/fenPerYuan)
 	result += "按分类汇总：\n"
 	for _, name := range names {
-		amount := byCategory[name]
+		amount := totals[name]
 		result += fmt.Sprintf("%s：%d 分（%.2f 元）\n",
 			name, amount,
 			float64(amount)/fenPerYuan)
@@ -90,23 +148,22 @@ func makeReader(prompt string) func() (string, error) {
 
 func main() {
 	defer fmt.Println("已退出，数据只存在内存里。")
-	fmt.Println("小账本 v0.5")
+	fmt.Println("小账本 v0.6")
 
-	var amounts []int64
-	var categories, notes []string
-	byCategory := map[string]int64{}
+	ledger := NewLedger()
 
 	readChoice := makeReader(
-		"[1] 记一笔  [2] 查看  [3] 退出  请选择：")
+		"[1] 记一笔  [2] 查看  [3] 查一笔  [4] 退出  请选择：")
 	readCategory := makeReader("分类：")
 	readAmount := makeReader("金额（元）：")
 	readNote := makeReader("备注：")
+	readID := makeReader("编号：")
 
 loop:
 	for {
 		choice, err := readChoice()
 		if err != nil {
-			fmt.Println("只能输入 1、2 或 3，请重试。")
+			fmt.Println("只能输入 1 到 4，请重试。")
 			continue
 		}
 		switch choice {
@@ -131,25 +188,39 @@ loop:
 				fmt.Println("备注读取失败，本次未记录。")
 				continue
 			}
-			amounts = append(amounts, nextFen)
-			categories = append(categories, nextCategory)
-			notes = append(notes, nextNote)
-			byCategory[nextCategory] += nextFen
-			fmt.Println("已记下这一笔。")
+			id := ledger.Add(nextFen, nextCategory, nextNote)
+			fmt.Printf("已记下第 %d 笔。\n", id)
 		case "2":
-			if len(amounts) == 0 {
+			records := ledger.List()
+			if len(records) == 0 {
 				fmt.Println("还没有记账，先选 1 记一笔。")
 				continue
 			}
-			for i := range amounts {
-				fmt.Print(formatEntry(
-					i+1, amounts[i], categories[i], notes[i]))
+			for _, r := range records {
+				fmt.Print(r)
 			}
-			fmt.Print(formatSummary(amounts, byCategory))
+			fmt.Print(ledger.Summary())
 		case "3":
+			rawID, err := readID()
+			if err != nil {
+				fmt.Println("编号读取失败，本次未查询。")
+				continue
+			}
+			id, err := strconv.ParseInt(rawID, 10, 64)
+			if err != nil {
+				fmt.Println("编号必须是数字。")
+				continue
+			}
+			record, ok := ledger.Get(id)
+			if !ok {
+				fmt.Printf("没有第 %d 笔。\n", id)
+				continue
+			}
+			fmt.Print(record)
+		case "4":
 			break loop
 		default:
-			fmt.Println("只能输入 1、2 或 3，请重试。")
+			fmt.Println("只能输入 1 到 4，请重试。")
 		}
 	}
 }

@@ -9,12 +9,13 @@
 | 03 用 for 和 switch 写出交互菜单 | v0.3 | 菜单循环，可反复记一笔 / 查看 / 退出 |
 | 04 函数、多返回值与第一次错误处理 | v0.4 | 金额解析与格式化拆成函数，返回 error |
 | 05 切片和 map：从一笔账到一本账 | v0.5 | 用切片保存多笔账，按分类汇总 |
+| 06 结构体和方法：给账目建个模型 | v0.6 | Record 结构体 + Ledger 方法，按 ID 查询 |
 
 模块路径与仓库地址一致：`github.com/codeaiworld/ledger`。
 
 ## 运行
 
-    git checkout v0.5
+    git checkout v0.6
     go run .
 
 ## 目录
