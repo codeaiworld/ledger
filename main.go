@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -39,12 +40,42 @@ func parseAmount(s string) (int64, error) {
 	return yuan*fenPerYuan + cent, nil
 }
 
-// formatEntry 把一笔账拼成三行文本。
-func formatEntry(amountFen int64, category, note string) string {
+// formatEntry 把第 no 笔账拼成四行文本。
+func formatEntry(no int, amountFen int64,
+	category, note string) string {
 	return fmt.Sprintf(
-		"分类：%s\n金额：%d 分（%.2f 元）\n备注：%s\n",
-		category, amountFen,
+		"第 %d 笔\n分类：%s\n金额：%d 分（%.2f 元）\n备注：%s\n",
+		no, category, amountFen,
 		float64(amountFen)/fenPerYuan, note)
+}
+
+// formatSummary 先算总数，再按分类名排序输出。
+func formatSummary(amounts []int64,
+	byCategory map[string]int64) string {
+	if len(amounts) == 0 {
+		return "还没有记账，先选 1 记一笔。\n"
+	}
+	names := make([]string, 0, len(byCategory))
+	for name := range byCategory {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	var total int64
+	for _, amount := range amounts {
+		total += amount
+	}
+	result := fmt.Sprintf(
+		"共 %d 笔，合计 %.2f 元\n",
+		len(amounts), float64(total)/fenPerYuan)
+	result += "按分类汇总：\n"
+	for _, name := range names {
+		amount := byCategory[name]
+		result += fmt.Sprintf("%s：%d 分（%.2f 元）\n",
+			name, amount,
+			float64(amount)/fenPerYuan)
+	}
+	return result
 }
 
 // makeReader 返回一个带提示的读取函数，prompt 被闭包记住。
@@ -59,11 +90,11 @@ func makeReader(prompt string) func() (string, error) {
 
 func main() {
 	defer fmt.Println("已退出，数据只存在内存里。")
-	fmt.Println("小账本 v0.4")
+	fmt.Println("小账本 v0.5")
 
-	var category, note string
-	var amountFen int64
-	var hasRecord bool
+	var amounts []int64
+	var categories, notes []string
+	byCategory := map[string]int64{}
 
 	readChoice := makeReader(
 		"[1] 记一笔  [2] 查看  [3] 退出  请选择：")
@@ -100,16 +131,21 @@ loop:
 				fmt.Println("备注读取失败，本次未记录。")
 				continue
 			}
-			category, amountFen, note =
-				nextCategory, nextFen, nextNote
-			hasRecord = true
+			amounts = append(amounts, nextFen)
+			categories = append(categories, nextCategory)
+			notes = append(notes, nextNote)
+			byCategory[nextCategory] += nextFen
 			fmt.Println("已记下这一笔。")
 		case "2":
-			if !hasRecord {
+			if len(amounts) == 0 {
 				fmt.Println("还没有记账，先选 1 记一笔。")
 				continue
 			}
-			fmt.Print(formatEntry(amountFen, category, note))
+			for i := range amounts {
+				fmt.Print(formatEntry(
+					i+1, amounts[i], categories[i], notes[i]))
+			}
+			fmt.Print(formatSummary(amounts, byCategory))
 		case "3":
 			break loop
 		default:
